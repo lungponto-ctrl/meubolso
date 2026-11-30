@@ -18,7 +18,11 @@
 <!-- Filtros -->
 <div class="card p-3 shadow-sm border-0 bg-dark text-light mb-4">
     <form method="GET" action="{{ url_for('transacoes.index') }}" class="row g-3 align-items-end">
-        <div class="col-md-4">
+        <div class="col-md-3">
+            <label class="form-label text-light opacity-75 small mb-1">Mês</label>
+            <input type="month" name="mes" value="{{ mes_atual }}" class="form-control bg-dark text-light border-secondary">
+        </div>
+        <div class="col-md-3">
             <label class="form-label text-light opacity-75 small mb-1">Filtrar por Tipo</label>
             <select name="tipo" class="form-select bg-dark text-light border-secondary">
                 <option value="">Todos os tipos</option>
@@ -26,7 +30,7 @@
                 <option value="despesa" {% if tipo_atual == 'despesa' %}selected{% endif %}>Despesas</option>
             </select>
         </div>
-        <div class="col-md-4">
+        <div class="col-md-3">
             <label class="form-label text-light opacity-75 small mb-1">Filtrar por Conta</label>
             <select name="conta_id" class="form-select bg-dark text-light border-secondary">
                 <option value="">Todas as contas</option>
@@ -35,7 +39,7 @@
                 {% endfor %}
             </select>
         </div>
-        <div class="col-md-4 d-flex gap-2">
+        <div class="col-md-3 d-flex gap-2">
             <button type="submit" class="btn btn-primary w-100">
                 <i class="fa-solid fa-filter me-1"></i> Filtrar
             </button>
@@ -82,7 +86,7 @@
                             {% endif %}
                         </td>
                         <td class="text-end fw-bold {% if t.tipo == 'receita' %}text-success{% else %}text-danger{% endif %}">
-                            {% if t.tipo == 'receita' %}+{% else %}-{% endif %} R$ {{ "%.2f"|format(t.valor) }}
+                            {% if t.tipo == 'receita' %}+{% else %}-{% endif %} R$ {{ formatar_valor_br(t.valor) }}
                         </td>
                         <td class="text-center">
                             <a href="{{ url_for('transacoes.editar', id=t.id) }}" class="btn btn-sm btn-outline-warning me-1" title="Editar">

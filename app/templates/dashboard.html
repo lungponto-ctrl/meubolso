@@ -50,39 +50,53 @@
     <div class="col-md-3 mb-3">
         <div class="card p-3 shadow-sm border-0 bg-dark text-light h-100">
             <h6 class="text-light opacity-75">Saldo Total</h6>
-            <h3 class="fw-bold text-accent">R$ {{ "%.2f"|format(saldo_total|default(0.0)) }}</h3>
+            <h3 class="fw-bold text-accent">R$ {{ formatar_valor_br(saldo_total|default(0.0)) }}</h3>
         </div>
     </div>
     <div class="col-md-3 mb-3">
         <div class="card p-3 shadow-sm border-0 bg-dark text-light h-100">
             <div class="d-flex justify-content-between align-items-center mb-1">
                 <h6 class="text-light opacity-75 mb-0"><i class="fa-solid fa-money-bill-wave text-success me-1"></i> Receitas (Salário)</h6>
-                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalEditarSalario" title="Editar Salário Mensal">
-                    <i class="fa-solid fa-gear"></i>
-                </button>
+                <div class="d-flex gap-1">
+                    {% if tem_ajuste_salario_mes %}
+                    <form action="{{ url_for('repor_salario_mes', mes=mes_atual) }}" method="POST" title="Voltar este mês ao salário fixo padrão">
+                        <input type="hidden" name="mes" value="{{ mes_atual }}">
+                        <button type="submit" class="btn btn-sm btn-outline-info" title="Repor salário fixo">
+                            <i class="fa-solid fa-rotate-left"></i>
+                        </button>
+                    </form>
+                    {% endif %}
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalEditarSalario" title="Editar Salário Mensal">
+                        <i class="fa-solid fa-gear"></i>
+                    </button>
+                </div>
             </div>
-            <h3 class="fw-bold text-success mb-1">R$ {{ "%.2f"|format(total_receitas|default(0.0)) }}</h3>
-            <small class="text-light opacity-50" style="font-size: 0.75rem;"><i class="fa-solid fa-calendar-day me-1"></i> Cai todo dia {{ dia_salario|default(5) }}</small>
+            <h3 class="fw-bold text-success mb-1">R$ {{ formatar_valor_br(total_receitas|default(0.0)) }}</h3>
+            <small class="text-light opacity-50" style="font-size: 0.75rem;">
+                <i class="fa-solid fa-calendar-day me-1"></i> Cai todo dia {{ dia_salario|default(5) }}
+                {% if tem_ajuste_salario_mes %}
+                    · <span class="text-warning">Ajustado em {{ mes_atual }} (Fixo: R$ {{ formatar_valor_br(salario_fixo_padrao|default(0.0)) }})</span>
+                {% endif %}
+            </small>
         </div>
     </div>
     <div class="col-md-3 mb-3">
         <div class="card p-3 shadow-sm border-0 bg-dark text-light h-100">
             <h6 class="text-light opacity-75"><i class="fa-solid fa-piggy-bank text-info me-1"></i> Dinheiro Guardado</h6>
-            <h3 class="fw-bold text-info">R$ {{ "%.2f"|format(total_guardado|default(0.0)) }}</h3>
+            <h3 class="fw-bold text-info">R$ {{ formatar_valor_br(total_guardado|default(0.0)) }}</h3>
         </div>
     </div>
     <div class="col-md-3 mb-3">
         <div class="card p-3 shadow-sm border-0 bg-dark text-light h-100">
             <h6 class="text-light opacity-75"><i class="fa-solid fa-receipt text-danger me-1"></i> Total de Despesas</h6>
-            <h3 class="fw-bold text-danger">R$ {{ "%.2f"|format(total_despesas|default(0.0)) }}</h3>
+            <h3 class="fw-bold text-danger">R$ {{ formatar_valor_br(total_despesas|default(0.0)) }}</h3>
         </div>
     </div>
 </div>
 
-<!-- Seção de Meta de Gastos e Gráfico -->
+<!-- Seção de Meta de Gastos -->
 <div class="row mb-4">
-    <!-- Meta de Gastos -->
-    <div class="col-md-6 mb-3">
+    <div class="col-12 mb-3">
         <div class="card p-4 shadow-sm border-0 bg-dark text-light h-100">
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <h5 class="fw-bold mb-0 text-light"><i class="fa-solid fa-bullseye me-2 text-accent"></i>Meta de Gastos Mensal</h5>
@@ -91,7 +105,7 @@
                 </button>
             </div>
 
-            <p class="text-light opacity-75 small mb-2">Teto estabelecido: R$ {{ "%.2f"|format(meta_gastos|default(3000.0)) }}</p>
+            <p class="text-light opacity-75 small mb-2">Teto estabelecido: R$ {{ formatar_valor_br(meta_gastos|default(3000.0)) }}</p>
             <div class="progress bg-secondary mb-2" style="height: 20px;">
                 <div class="progress-bar {% if percentual_gastos|default(0) > 90 %}bg-danger{% else %}bg-primary{% endif %}"
                      role="progressbar" style="width: {{ percentual_gastos|default(0) }}%;"
@@ -102,19 +116,38 @@
             <small class="text-light opacity-75">Gastos atuais em relação ao seu limite planejado.</small>
         </div>
     </div>
+</div>
 
-    <!-- Gráfico Chart.js -->
+<!-- Seção de Gráficos: Balanço Financeiro e Gastos por Categoria -->
+<div class="row mb-4">
+    <!-- Gráfico 1: Balanço Financeiro -->
     <div class="col-md-6 mb-3">
         <div class="card p-4 shadow-sm border-0 bg-dark text-light h-100">
             <h5 class="fw-bold mb-3 text-light"><i class="fa-solid fa-chart-simple me-2 text-accent"></i>Balanço Financeiro</h5>
-            <div style="height: 180px; position: relative;">
+            <div style="height: 190px; position: relative;">
                 <canvas id="graficoResumo"></canvas>
             </div>
         </div>
     </div>
+
+    <!-- Gráfico 2: Gastos por Categoria -->
+    <div class="col-md-6 mb-3">
+        <div class="card p-4 shadow-sm border-0 bg-dark text-light h-100">
+            <h5 class="fw-bold mb-3 text-light"><i class="fa-solid fa-tags me-2 text-accent"></i>Gastos por Categoria</h5>
+            {% if valores_despesas %}
+                <div style="height: 190px; position: relative;">
+                    <canvas id="graficoCategorias"></canvas>
+                </div>
+            {% else %}
+                <div class="d-flex align-items-center justify-content-center text-light opacity-75 small" style="height: 190px;">
+                    Nenhuma despesa registrada neste mês.
+                </div>
+            {% endif %}
+        </div>
+    </div>
 </div>
 
-<!-- Seção de Alerta de Contas Fixas Pendentes -->
+<!-- Seção de Alerta de Contas Fixas Pendentes (Uma Abaixo da Outra em Linha) -->
 <div class="card p-4 shadow-sm border-0 bg-dark text-light mb-4">
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h5 class="fw-bold mb-0 text-light">
@@ -126,25 +159,24 @@
     </div>
 
     {% if contas_para_vencer %}
-        <div class="row">
+        <div class="d-flex flex-column gap-2">
             {% for conta in contas_para_vencer %}
-            <div class="col-md-4 mb-3">
-                <div class="p-3 rounded border border-secondary bg-secondary bg-opacity-10 h-100 d-flex flex-column justify-content-between">
-                    <div>
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-                            <span class="fw-bold text-light">{{ conta.descricao }}</span>
-                            <span class="badge bg-warning text-dark" style="font-size: 0.75rem;">
-                                <i class="fa-regular fa-clock me-1"></i>Dia {{ conta.dia_vencimento }}
-                            </span>
-                        </div>
-                        <p class="text-light opacity-75 small mb-2">Categoria: {{ conta.categoria }}</p>
-                    </div>
-                    <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top border-secondary">
-                        <span class="fw-bold text-danger">R$ {{ "%.2f"|format(conta.valor) }}</span>
-                        <a href="{{ url_for('recorrentes.index') }}" class="btn btn-sm btn-success">
-                            <i class="fa-solid fa-check me-1"></i> Pagar
-                        </a>
-                    </div>
+            <div class="p-3 rounded border border-secondary bg-secondary bg-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="fw-bold text-light">{{ conta.descricao }}</span>
+                    <span class="badge bg-warning text-dark" style="font-size: 0.75rem;">
+                        <i class="fa-regular fa-clock me-1"></i>Dia {{ conta.dia_vencimento }}
+                    </span>
+                    <span class="text-light opacity-75 small">· Categoria: {{ conta.categoria }}</span>
+                </div>
+
+                <div class="d-flex align-items-center gap-3 ms-auto">
+                    <span class="fw-bold text-danger">
+                        R$ {{ formatar_valor_br(conta.valor_no_mes(mes_atual) if conta.valor_no_mes is defined else conta.valor) }}
+                    </span>
+                    <a href="{{ url_for('recorrentes.index', mes=mes_atual) }}" class="btn btn-sm btn-success">
+                        <i class="fa-solid fa-check me-1"></i> Pagar
+                    </a>
                 </div>
             </div>
             {% endfor %}
@@ -184,7 +216,7 @@
                             {% endif %}
                         </td>
                         <td class="text-end fw-bold {% if t.tipo == 'receita' %}text-success{% else %}text-danger{% endif %}">
-                            {% if t.tipo == 'receita' %}+{% else %}-{% endif %} R$ {{ "%.2f"|format(t.valor) }}
+                            {% if t.tipo == 'receita' %}+{% else %}-{% endif %} R$ {{ formatar_valor_br(t.valor) }}
                         </td>
                     </tr>
                     {% endfor %}
@@ -200,15 +232,15 @@
 <div class="modal fade" id="modalEditarMeta" tabindex="-1" aria-labelledby="modalEditarMetaLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content bg-dark text-light border-secondary">
-            <form method="POST">
+            <form method="POST" action="{{ url_for('index', mes=mes_atual) }}">
                 <div class="modal-header border-secondary">
                     <h5 class="modal-title fw-bold text-accent" id="modalEditarMetaLabel"><i class="fa-solid fa-bullseye me-2"></i>Alterar Meta de Gastos</h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label text-light opacity-75">Novo Teto de Gastos (R$)</label>
-                        <input type="number" step="0.01" name="meta_gastos" value="{{ meta_gastos|default(3000.0) }}" class="form-control bg-dark text-light border-secondary" required>
+                        <label class="form-label text-light opacity-75">Novo Teto de Gastos (Ex: 3.000,00)</label>
+                        <input type="text" inputmode="decimal" name="meta_gastos" value="{{ formatar_valor_br(meta_gastos|default(3000.0)) }}" class="form-control bg-dark text-light border-secondary" required>
                     </div>
                 </div>
                 <div class="modal-footer border-secondary">
@@ -224,16 +256,25 @@
 <div class="modal fade" id="modalEditarSalario" tabindex="-1" aria-labelledby="modalEditarSalarioLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content bg-dark text-light border-secondary">
-            <form method="POST">
+            <form method="POST" action="{{ url_for('index', mes=mes_atual) }}">
                 <div class="modal-header border-secondary">
                     <h5 class="modal-title fw-bold text-accent" id="modalEditarSalarioLabel"><i class="fa-solid fa-money-bill-wave me-2"></i>Configurar Salário Mensal</h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label text-light opacity-75">Valor do Salário / Receita Fixa (R$)</label>
-                        <input type="number" step="0.01" name="salario_base" value="{{ salario_base|default(0.0) }}" class="form-control bg-dark text-light border-secondary" required placeholder="0.00">
+                        <label class="form-label text-light opacity-75">Valor do Salário / Receita Fixa (Ex: 2.500,00)</label>
+                        <input type="text" inputmode="decimal" name="salario_base" value="{{ formatar_valor_br(salario_base|default(0.0)) }}" class="form-control bg-dark text-light border-secondary" required placeholder="0,00">
                     </div>
+
+                    <div class="mb-3">
+                        <label class="form-label text-light opacity-75">Aplicar alteração de salário em:</label>
+                        <select name="escopo_salario" class="form-select bg-dark text-light border-secondary">
+                            <option value="mes" {% if tem_ajuste_salario_mes %}selected{% endif %}>Apenas neste mês ({{ mes_atual }})</option>
+                            <option value="fixo" {% if not tem_ajuste_salario_mes %}selected{% endif %}>Todos os meses (valor fixo padrão: R$ {{ formatar_valor_br(salario_fixo_padrao|default(0.0)) }})</option>
+                        </select>
+                    </div>
+
                     <div class="mb-3">
                         <label class="form-label text-light opacity-75">Dia do Mês em que o Salário Cai (Ex: 5)</label>
                         <input type="number" min="1" max="31" name="dia_salario" value="{{ dia_salario|default(5) }}" class="form-control bg-dark text-light border-secondary" required>
@@ -252,6 +293,11 @@
 <!-- Importando o Chart.js via CDN -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
+    function formatarMoedaJs(valor) {
+        const num = Number(valor || 0);
+        return num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
     const ctx = document.getElementById('graficoResumo').getContext('2d');
     const graficoResumo = new Chart(ctx, {
         type: 'doughnut',
@@ -270,9 +316,62 @@
                 legend: {
                     position: 'bottom',
                     labels: { color: '#ffffff' }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            const label = context.label || '';
+                            const val = context.parsed || 0;
+                            return `${label}: R$ ${formatarMoedaJs(val)}`;
+                        }
+                    }
                 }
             }
         }
     });
+
+    const categoriasLabels = {{ categorias_despesas|default([])|tojson }};
+    const categoriasValores = {{ valores_despesas|default([])|tojson }};
+    const canvasCategorias = document.getElementById('graficoCategorias');
+
+    if (canvasCategorias && categoriasValores.length > 0) {
+        const totalCat = categoriasValores.reduce((acc, v) => acc + Number(v || 0), 0);
+        const coresCategorias = [
+            '#dc3545', '#fd7e14', '#ffc107', '#0dcaf0',
+            '#6f42c1', '#d63384', '#20c997', '#6c757d'
+        ];
+
+        new Chart(canvasCategorias.getContext('2d'), {
+            type: 'doughnut',
+            data: {
+                labels: categoriasLabels,
+                datasets: [{
+                    data: categoriasValores,
+                    backgroundColor: categoriasLabels.map((_, idx) => coresCategorias[idx % coresCategorias.length]),
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'bottom',
+                        labels: { color: '#ffffff' }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                const label = context.label || '';
+                                const val = Number(context.parsed || 0);
+                                const pct = totalCat > 0 ? ((val / totalCat) * 100).toFixed(1) : '0.0';
+                                return `${label}: R$ ${formatarMoedaJs(val)} (${pct}%)`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
 </script>
 {% endblock %}

@@ -64,8 +64,8 @@
                 <!-- Valor e Tipo lado a lado -->
                 <div class="row mb-3">
                     <div class="col-md-6 mb-3 mb-md-0">
-                        <label class="form-label text-light fw-semibold">Valor (R$)</label>
-                        <input type="number" step="0.01" name="valor" value="{{ transacao.valor if transacao else '' }}" class="form-control bg-dark text-light border-secondary" placeholder="0.00" required>
+                        <label class="form-label text-light fw-semibold">Valor (Ex: 1.250,50)</label>
+                        <input type="text" inputmode="decimal" name="valor" value="{{ formatar_valor_br(transacao.valor) if transacao else '' }}" class="form-control bg-dark text-light border-secondary" placeholder="0,00" required>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label text-light fw-semibold">Tipo de Transação</label>

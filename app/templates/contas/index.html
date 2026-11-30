@@ -24,9 +24,9 @@
                         <tr>
                             <td class="fw-semibold">{{ conta.nome }}</td>
                             <td><span class="badge bg-secondary text-uppercase">{{ conta.tipo }}</span></td>
-                            <td>R$ {{ "%.2f"|format(conta.saldo_inicial) }}</td>
+                            <td>R$ {{ formatar_valor_br(conta.saldo_inicial) }}</td>
                             <td class="fw-bold {% if conta.saldo_atual >= 0 %}text-success{% else %}text-danger{% endif %}">
-                                R$ {{ "%.2f"|format(conta.saldo_atual) }}
+                                R$ {{ formatar_valor_br(conta.saldo_atual) }}
                             </td>
                             <td class="text-end">
                                 <a href="{{ url_for('contas.deletar', id=conta.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Tem certeza que deseja excluir esta conta?')">

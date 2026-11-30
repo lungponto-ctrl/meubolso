@@ -12,35 +12,89 @@
     </div>
 </div>
 
-<!-- Filtro de Mês -->
-<div class="row mb-4">
-    <div class="col-md-4">
-        <form method="GET" action="{{ url_for('recorrentes.index') }}" class="d-flex align-items-center gap-2">
-            <label for="mes" class="text-light fw-semibold text-nowrap"><i class="fa-solid fa-calendar-days me-1"></i> Mês:</label>
-            <input type="month" id="mes" name="mes" value="{{ mes_atual }}" class="form-control bg-dark text-light border-secondary" onchange="this.form.submit()">
+<!-- Filtro de Mês e Ordenação -->
+<div class="row mb-4 align-items-end g-3">
+    <div class="col-md-7">
+        <form method="GET" action="{{ url_for('recorrentes.index') }}" class="row g-2 align-items-center">
+            <div class="col-sm-6 d-flex align-items-center gap-2">
+                <label for="mes" class="text-light fw-semibold text-nowrap"><i class="fa-solid fa-calendar-days me-1"></i> Mês:</label>
+                <input type="month" id="mes" name="mes" value="{{ mes_atual }}" class="form-control bg-dark text-light border-secondary" onchange="this.form.submit()">
+            </div>
+            <div class="col-sm-6 d-flex align-items-center gap-2">
+                <label for="ordenar" class="text-light fw-semibold text-nowrap"><i class="fa-solid fa-arrow-up-short-wide me-1"></i> Ordenar:</label>
+                <select id="ordenar" name="ordenar" class="form-select bg-dark text-light border-secondary" onchange="this.form.submit()">
+                    <option value="vencimento" {% if ordenar_por == 'vencimento' %}selected{% endif %}>Vencimento (Dia 1 → 31)</option>
+                    <option value="vencimento_desc" {% if ordenar_por == 'vencimento_desc' %}selected{% endif %}>Vencimento (Dia 31 → 1)</option>
+                    <option value="cadastro" {% if ordenar_por == 'cadastro' %}selected{% endif %}>Ordem de cadastro</option>
+                </select>
+            </div>
         </form>
     </div>
+    <div class="col-md-5 text-md-end">
+        <span class="text-light opacity-75 me-2">Total previsto/lançado em {{ mes_atual }}:</span>
+        <span class="fs-5 fw-bold text-accent">R$ {{ total_despesas_fmt }}</span>
+    </div>
+</div>
+
+<!-- Gráfico de Despesas por Grupo de Despesa -->
+<div class="card p-4 shadow-sm border-0 bg-dark text-light mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold mb-0 text-light"><i class="fa-solid fa-chart-pie me-2 text-accent"></i>Despesas por Grupo ({{ mes_atual }})</h5>
+        <span class="badge bg-secondary">Total: R$ {{ total_despesas_fmt }}</span>
+    </div>
+
+    {% if grafico_grupos %}
+        <div class="row g-3">
+            {% for g in grafico_grupos %}
+            <div class="col-md-6">
+                <div class="p-3 rounded border border-secondary bg-black bg-opacity-25">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="fw-semibold text-light"><i class="fa-solid fa-layer-group me-1 text-info"></i>{{ g.grupo }}</span>
+                        <span class="fw-bold text-light">R$ {{ g.valor_fmt }} <small class="text-muted">({{ g.percentual }}%)</small></span>
+                    </div>
+                    <div class="progress bg-secondary bg-opacity-25" style="height: 10px;">
+                        <div class="progress-bar bg-info" role="progressbar" style="width: {{ g.percentual }}%;" aria-valuenow="{{ g.percentual }}" aria-valuemin="0" aria-valuemax="100"></div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <p class="text-light opacity-75 mb-0">Sem despesas agrupadas para exibir gráfico neste mês.</p>
+    {% endif %}
 </div>
 
 <!-- Lista de Contas Recorrentes e Parcelamentos -->
 <div class="card p-4 shadow-sm border-0 bg-dark text-light">
     <h5 class="fw-bold mb-3 text-light"><i class="fa-solid fa-list-check me-2 text-accent"></i>Acompanhamento do Mês ({{ mes_atual }})</h5>
 
-    {% if contas_recorrentes %}
+    {% if itens_view %}
         <div class="table-responsive">
             <table class="table table-dark table-hover align-middle mb-0">
                 <thead>
                     <tr class="border-secondary text-muted small">
                         <th>DESCRIÇÃO / CATEGORIA</th>
                         <th>CLASSIFICAÇÃO</th>
-                        <th>VENCIMENTO</th>
-                        <th>VALOR</th>
+                        <th>
+                            <a href="{{ url_for('recorrentes.index', mes=mes_atual, ordenar='vencimento_desc' if ordenar_por == 'vencimento' else 'vencimento') }}"
+                               class="text-decoration-none text-muted d-inline-flex align-items-center gap-1"
+                               title="Clique para alternar a ordem por vencimento">
+                                VENCIMENTO
+                                {% if ordenar_por == 'vencimento_desc' %}
+                                    <i class="fa-solid fa-sort-down text-info"></i>
+                                {% else %}
+                                    <i class="fa-solid fa-sort-up text-info"></i>
+                                {% endif %}
+                            </a>
+                        </th>
+                        <th>VALOR ({{ mes_atual }})</th>
                         <th>STATUS</th>
                         <th class="text-end">AÇÕES</th>
                     </tr>
                 </thead>
                 <tbody>
-                    {% for item in contas_recorrentes %}
+                    {% for iv in itens_view %}
+                    {% set item = iv.obj %}
                     {% set pago = item.esta_pago_no_mes(mes_atual) %}
                     <tr class="border-secondary">
                         <td>
@@ -48,11 +102,19 @@
                                 {{ item.descricao }}
                                 {% if item.total_parcelas > 1 %}
                                     <span class="badge bg-info text-dark ms-2 fw-normal" style="font-size: 0.75rem;">
-                                        <i class="fa-solid fa-layer-group me-1"></i>{{ item.parcela_atual }}/{{ item.total_parcelas }}x
+                                        <i class="fa-solid fa-layer-group me-1"></i>{{ iv.parcela_exibida }}/{{ item.total_parcelas }}x
+                                    </span>
+                                {% endif %}
+                                {% if iv.tem_ajuste_mes %}
+                                    <span class="badge bg-warning text-dark ms-1 fw-normal" style="font-size: 0.75rem;" title="Valor fixo padrão: R$ {{ iv.valor_fixo_fmt }}">
+                                        <i class="fa-solid fa-calendar-pen me-1"></i>Ajustado no mês
                                     </span>
                                 {% endif %}
                             </div>
                             <small class="text-light opacity-75"><i class="fa-solid fa-tag me-1"></i>{{ item.categoria }}</small>
+                            {% if iv.tem_ajuste_mes %}
+                                <br><small class="text-info">Fixo padrão: R$ {{ iv.valor_fixo_fmt }}</small>
+                            {% endif %}
                             {% if item.total_parcelas > 1 and item.mes_termino %}
                                 <br><small class="text-warning"><i class="fa-solid fa-clock-rotate-left me-1"></i> Término previsto: {{ item.mes_termino }}</small>
                             {% endif %}
@@ -70,7 +132,7 @@
                             <span class="badge bg-secondary text-light">Dia {{ item.dia_vencimento }}</span>
                         </td>
                         <td class="fw-bold text-light">
-                            R$ {{ "%.2f"|format(item.valor) }}
+                            R$ {{ iv.valor_mes_fmt }}
                         </td>
                         <td>
                             {% if pago %}
@@ -84,18 +146,40 @@
                                 {% if not pago %}
                                 <form action="{{ url_for('recorrentes.pagar', id=item.id) }}" method="POST">
                                     <input type="hidden" name="mes_referencia" value="{{ mes_atual }}">
+                                    <input type="hidden" name="ordenar" value="{{ ordenar_por }}">
                                     <button type="submit" class="btn btn-success btn-sm fw-bold shadow-sm" title="Marcar como Pago">
                                         <i class="fa-solid fa-check me-1"></i> Pagar
                                     </button>
                                 </form>
+                                {% else %}
+                                <form action="{{ url_for('recorrentes.estornar', id=item.id) }}" method="POST" onsubmit="return confirm('Desfazer o pagamento deste compromisso neste mês?');">
+                                    <input type="hidden" name="mes_referencia" value="{{ mes_atual }}">
+                                    <input type="hidden" name="ordenar" value="{{ ordenar_por }}">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm" title="Desfazer Pagamento">
+                                        <i class="fa-solid fa-undo me-1"></i> Desfazer
+                                    </button>
+                                </form>
                                 {% endif %}
-                                <!-- Botão para abrir modal de edição -->
+
+                                {% if iv.tem_ajuste_mes %}
+                                <form action="{{ url_for('recorrentes.repor_fixo', id=item.id) }}" method="POST" title="Voltar este mês ao valor fixo padrão">
+                                    <input type="hidden" name="mes_referencia" value="{{ mes_atual }}">
+                                    <input type="hidden" name="ordenar" value="{{ ordenar_por }}">
+                                    <button type="submit" class="btn btn-outline-info btn-sm" title="Repor valor fixo">
+                                        <i class="fa-solid fa-rotate-left"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+
                                 <button type="button" class="btn btn-outline-warning btn-sm" title="Editar"
                                         data-bs-toggle="modal"
                                         data-bs-target="#modalEditarRecorrente{{ item.id }}">
                                     <i class="fa-solid fa-pen-to-square"></i>
                                 </button>
+
                                 <form action="{{ url_for('recorrentes.excluir', id=item.id) }}" method="POST" onsubmit="return confirm('Deseja realmente excluir este item?');">
+                                    <input type="hidden" name="mes_referencia" value="{{ mes_atual }}">
+                                    <input type="hidden" name="ordenar" value="{{ ordenar_por }}">
                                     <button type="submit" class="btn btn-outline-danger btn-sm" title="Excluir">
                                         <i class="fa-solid fa-trash"></i>
                                     </button>
@@ -109,6 +193,8 @@
                         <div class="modal-dialog modal-dialog-centered">
                             <div class="modal-content bg-dark text-light border-secondary">
                                 <form action="{{ url_for('recorrentes.editar', id=item.id) }}" method="POST">
+                                    <input type="hidden" name="mes_referencia" value="{{ mes_atual }}">
+                                    <input type="hidden" name="ordenar" value="{{ ordenar_por }}">
                                     <div class="modal-header border-secondary">
                                         <h5 class="modal-title fw-bold text-accent"><i class="fa-solid fa-pen-to-square me-2"></i>Editar Compromisso</h5>
                                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -121,13 +207,21 @@
 
                                         <div class="row">
                                             <div class="col-md-6 mb-3">
-                                                <label class="form-label text-light opacity-75">Valor (R$)</label>
-                                                <input type="number" step="0.01" name="valor" value="{{ item.valor }}" class="form-control bg-dark text-light border-secondary" required>
+                                                <label class="form-label text-light opacity-75">Valor (Ex: 1.250,50)</label>
+                                                <input type="text" inputmode="decimal" name="valor" value="{{ iv.valor_mes_fmt }}" class="form-control bg-dark text-light border-secondary" required>
                                             </div>
                                             <div class="col-md-6 mb-3">
                                                 <label class="form-label text-light opacity-75">Dia de Vencimento</label>
                                                 <input type="number" min="1" max="31" name="dia_vencimento" value="{{ item.dia_vencimento }}" class="form-control bg-dark text-light border-secondary" required>
                                             </div>
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <label class="form-label text-light opacity-75">Aplicar alteração de valor em:</label>
+                                            <select name="escopo_valor" class="form-select bg-dark text-light border-secondary">
+                                                <option value="mes" {% if iv.tem_ajuste_mes %}selected{% endif %}>Apenas neste mês ({{ mes_atual }})</option>
+                                                <option value="fixo" {% if not iv.tem_ajuste_mes %}selected{% endif %}>Todos os meses (valor fixo padrão: R$ {{ iv.valor_fixo_fmt }})</option>
+                                            </select>
                                         </div>
 
                                         <div class="row">
@@ -146,12 +240,58 @@
                                         </div>
 
                                         <div class="mb-3">
-                                            <label class="form-label text-light opacity-75">Categoria</label>
-                                            <select name="categoria" class="form-select bg-dark text-light border-secondary">
-                                                {% for cat in ['Contas Fixas', 'Alimentação', 'Moradia', 'Transporte', 'Saúde', 'Educação', 'Lazer', 'Dívidas / Parcelamentos', 'Outros'] %}
-                                                    <option value="{{ cat }}" {% if item.categoria == cat %}selected{% endif %}>{{ cat }}</option>
-                                                {% endfor %}
+                                            <label class="form-label text-light opacity-75">Categoria / Grupo de Despesa</label>
+                                            <select name="categoria" class="form-select bg-dark text-light border-secondary" onchange="toggleOutraCategoria(this, 'boxOutraCategoriaEditar{{ item.id }}')">
+                                                <optgroup label="🏠 Moradia e Casa">
+                                                    {% for cat in ['Moradia (Aluguel, Condomínio, IPTU)', 'Moradia / Utilidades (Água, Luz, Internet)', 'Casa e Decoração', 'Moradia'] %}
+                                                        {% if item.categoria == cat or cat != 'Moradia' %}
+                                                            <option value="{{ cat }}" {% if item.categoria == cat %}selected{% endif %}>{{ cat }}</option>
+                                                        {% endif %}
+                                                    {% endfor %}
+                                                </optgroup>
+                                                <optgroup label="🚗 Mobilidade">
+                                                    {% for cat in ['Transporte'] %}
+                                                        <option value="{{ cat }}" {% if item.categoria == cat %}selected{% endif %}>{{ cat }}</option>
+                                                    {% endfor %}
+                                                </optgroup>
+                                                <optgroup label="🩺 Saúde e Bem-Estar">
+                                                    {% for cat in ['Saúde e Bem-estar', 'Cuidados Pessoais'] %}
+                                                        <option value="{{ cat }}" {% if item.categoria == cat %}selected{% endif %}>{{ cat }}</option>
+                                                    {% endfor %}
+                                                </optgroup>
+                                                <optgroup label="🛍️ Estilo de Vida e Consumo">
+                                                    {% for cat in ['Lazer', 'Vestuário', 'Presentes'] %}
+                                                        <option value="{{ cat }}" {% if item.categoria == cat %}selected{% endif %}>{{ cat }}</option>
+                                                    {% endfor %}
+                                                </optgroup>
+                                                <optgroup label="🐾 Família e Outros">
+                                                    {% for cat in ['Pets', 'Dívidas e Empréstimos', 'Outros'] %}
+                                                        <option value="{{ cat }}" {% if item.categoria == cat %}selected{% endif %}>{{ cat }}</option>
+                                                    {% endfor %}
+                                                    {% if item.categoria and item.categoria not in [
+                                                        'Moradia (Aluguel, Condomínio, IPTU)',
+                                                        'Moradia / Utilidades (Água, Luz, Internet)',
+                                                        'Casa e Decoração',
+                                                        'Moradia',
+                                                        'Transporte',
+                                                        'Saúde e Bem-estar',
+                                                        'Cuidados Pessoais',
+                                                        'Lazer',
+                                                        'Vestuário',
+                                                        'Presentes',
+                                                        'Pets',
+                                                        'Dívidas e Empréstimos',
+                                                        'Outros'
+                                                    ] %}
+                                                        <option value="{{ item.categoria }}" selected>{{ item.categoria }}</option>
+                                                    {% endif %}
+                                                </optgroup>
                                             </select>
+
+                                            <div id="boxOutraCategoriaEditar{{ item.id }}" class="mt-2 {% if item.categoria != 'Outros' %}d-none{% endif %}">
+                                                <label class="form-label text-light opacity-75 small">Qual é essa categoria?</label>
+                                                <input type="text" name="outra_categoria" class="form-control bg-dark text-light border-secondary" placeholder="Digite o que é...">
+                                            </div>
                                         </div>
 
                                         <div class="mb-3">
@@ -177,7 +317,7 @@
             </table>
         </div>
     {% else %}
-        <p class="text-light opacity-75 mb-0">Nenhum compromisso cadastrado. Clique em "Novo Compromisso / Parcela" para começar.</p>
+        <p class="text-light opacity-75 mb-0">Nenhum compromisso cadastrado para este mês. Clique em "Novo Compromisso / Parcela" para começar.</p>
     {% endif %}
 </div>
 
@@ -185,7 +325,7 @@
 <div class="modal fade" id="modalNovaRecorrente" tabindex="-1" aria-labelledby="modalNovaRecorrenteLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content bg-dark text-light border-secondary">
-            <form method="POST">
+            <form method="POST" action="{{ url_for('recorrentes.index', mes=mes_atual, ordenar=ordenar_por) }}">
                 <div class="modal-header border-secondary">
                     <h5 class="modal-title fw-bold text-accent" id="modalNovaRecorrenteLabel"><i class="fa-solid fa-file-invoice-dollar me-2"></i>Novo Compromisso ou Parcelamento</h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -198,8 +338,8 @@
 
                     <div class="row">
                         <div class="col-md-6 mb-3">
-                            <label class="form-label text-light opacity-75">Valor da Parcela / Conta (R$)</label>
-                            <input type="number" step="0.01" name="valor" class="form-control bg-dark text-light border-secondary" required placeholder="0.00">
+                            <label class="form-label text-light opacity-75">Valor da Parcela / Conta (Ex: 1.250,50)</label>
+                            <input type="text" inputmode="decimal" name="valor" class="form-control bg-dark text-light border-secondary" required placeholder="0,00">
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="form-label text-light opacity-75">Dia de Vencimento</label>
@@ -223,7 +363,6 @@
                         </div>
                     </div>
 
-                    <!-- NOVO CAMPO: Mês de Início / Primeira Fatura -->
                     <div class="mb-3">
                         <label class="form-label text-light opacity-75">Mês de Início (Primeira Fatura)</label>
                         <input type="month" name="mes_inicio" class="form-control bg-dark text-light border-secondary" value="{{ mes_atual }}">
@@ -231,18 +370,36 @@
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label text-light opacity-75">Categoria</label>
-                        <select name="categoria" class="form-select bg-dark text-light border-secondary">
-                            <option value="Contas Fixas">Contas Fixas</option>
-                            <option value="Alimentação">Alimentação</option>
-                            <option value="Moradia">Moradia</option>
-                            <option value="Transporte">Transporte</option>
-                            <option value="Saúde">Saúde</option>
-                            <option value="Educação">Educação</option>
-                            <option value="Lazer">Lazer</option>
-                            <option value="Dívidas / Parcelamentos">Dívidas / Parcelamentos</option>
-                            <option value="Outros">Outros</option>
+                        <label class="form-label text-light opacity-75">Categoria / Grupo de Despesa</label>
+                        <select name="categoria" id="selectCategoriaNova" class="form-select bg-dark text-light border-secondary" onchange="toggleOutraCategoria(this, 'boxOutraCategoriaNova')">
+                            <optgroup label="🏠 Moradia e Casa">
+                                <option value="Moradia (Aluguel, Condomínio, IPTU)">Moradia (Aluguel, Condomínio, IPTU)</option>
+                                <option value="Moradia / Utilidades (Água, Luz, Internet)">Moradia / Utilidades (Água, Luz, Internet)</option>
+                                <option value="Casa e Decoração">Casa e Decoração</option>
+                            </optgroup>
+                            <optgroup label="🚗 Mobilidade">
+                                <option value="Transporte">Transporte</option>
+                            </optgroup>
+                            <optgroup label="🩺 Saúde e Bem-Estar">
+                                <option value="Saúde e Bem-estar">Saúde e Bem-estar</option>
+                                <option value="Cuidados Pessoais">Cuidados Pessoais</option>
+                            </optgroup>
+                            <optgroup label="🛍️ Estilo de Vida e Consumo">
+                                <option value="Lazer">Lazer</option>
+                                <option value="Vestuário">Vestuário</option>
+                                <option value="Presentes">Presentes</option>
+                            </optgroup>
+                            <optgroup label="🐾 Família e Outros">
+                                <option value="Pets">Pets</option>
+                                <option value="Dívidas e Empréstimos">Dívidas e Empréstimos</option>
+                                <option value="Outros">Outros</option>
+                            </optgroup>
                         </select>
+
+                        <div id="boxOutraCategoriaNova" class="mt-2 d-none">
+                            <label class="form-label text-light opacity-75 small">Qual é essa categoria?</label>
+                            <input type="text" name="outra_categoria" class="form-control bg-dark text-light border-secondary" placeholder="Digite o que é...">
+                        </div>
                     </div>
 
                     <div class="mb-3">
@@ -263,4 +420,20 @@
         </div>
     </div>
 </div>
+
+<script>
+    function toggleOutraCategoria(selectEl, boxId) {
+        const box = document.getElementById(boxId);
+        if (!box || !selectEl) return;
+        const input = box.querySelector('input');
+
+        if (selectEl.value === 'Outros') {
+            box.classList.remove('d-none');
+            if (input) input.focus();
+        } else {
+            box.classList.add('d-none');
+            if (input) input.value = '';
+        }
+    }
+</script>
 {% endblock %}

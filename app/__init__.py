@@ -31,6 +31,12 @@ def create_app():
 
     db.init_app(app)
 
+    from app.models import formatar_valor_br, parse_valor_br
+
+    @app.context_processor
+    def inject_formatters():
+        return {'formatar_valor_br': formatar_valor_br}
+
     # Configuração do Flask-Login
     login_manager = LoginManager()
     login_manager.init_app(app)
@@ -77,9 +83,8 @@ def create_app():
                     novo_usuario = Usuario(username=username)
                     novo_usuario.set_password(password)
                     db.session.add(novo_usuario)
-                    db.session.flush()  # Gera o ID do usuário antes do commit
+                    db.session.flush()
 
-                    # Cria a configuração inicial padrão para o novo usuário
                     nova_config = Configuracao(
                         meta_gastos=3000.00,
                         salario_base=0.00,
@@ -154,13 +159,31 @@ def create_app():
 
         return render_template('alterar_senha.html')
 
+    # Rota para repor o salário do mês selecionado ao valor fixo padrão
+    @app.route('/repor-salario-mes', methods=['POST'])
+    @login_required
+    def repor_salario_mes():
+        from app.models import AjusteSalarioMes
+
+        mes_filtro = request.form.get('mes') or request.args.get('mes') or datetime.utcnow().strftime('%Y-%m')
+
+        ajuste_sal = AjusteSalarioMes.query.filter_by(
+            usuario_id=current_user.id,
+            ano_mes=mes_filtro
+        ).first()
+        if ajuste_sal:
+            db.session.delete(ajuste_sal)
+            db.session.commit()
+            flash(f'Salário de {mes_filtro} voltou ao valor fixo padrão.', 'info')
+
+        return redirect(url_for('index', mes=mes_filtro))
+
     # Rota Principal (Dashboard com Filtro de Mês) - Protegida e Isolada por Usuário
     @app.route('/', methods=['GET', 'POST'])
     @login_required
     def index():
-        from app.models import Conta, Transacao, Configuracao, ContaRecorrente
+        from app.models import Conta, Transacao, Configuracao, ContaRecorrente, AjusteSalarioMes
 
-        # Busca ou cria a configuração exclusiva do usuário logado
         config = Configuracao.query.filter_by(usuario_id=current_user.id).first()
         if not config:
             config = Configuracao(
@@ -172,32 +195,49 @@ def create_app():
             db.session.add(config)
             db.session.commit()
 
-        # Se o usuário enviou alteração de meta, salário base ou dia do salário pelo dashboard
-        if request.method == 'POST':
-            try:
-                if 'meta_gastos' in request.form:
-                    config.meta_gastos = float(request.form.get('meta_gastos', 3000.00))
-                if 'salario_base' in request.form:
-                    config.salario_base = float(request.form.get('salario_base', 0.00))
-                if 'dia_salario' in request.form:
-                    config.dia_salario = int(request.form.get('dia_salario', 5))
-                db.session.commit()
-                return redirect(url_for('index'))
-            except Exception as e:
-                print(f"[ERRO AO ATUALIZAR CONFIGURAÇÃO]: {e}")
-                db.session.rollback()
-
-        # Filtra apenas as contas do usuário logado
-        contas = Conta.query.filter_by(usuario_id=current_user.id).all()
-
-        # Define o mês atual (formato YYYY-MM) como padrão ou pega o filtro da URL
         mes_atual = datetime.utcnow().strftime('%Y-%m')
         mes_filtro = request.args.get('mes', mes_atual)
 
-        # Base da query filtrada pelo usuário logado
+        if request.method == 'POST':
+            try:
+                if 'meta_gastos' in request.form:
+                    config.meta_gastos = parse_valor_br(request.form.get('meta_gastos'))
+
+                if 'salario_base' in request.form:
+                    novo_salario = parse_valor_br(request.form.get('salario_base'))
+                    escopo_salario = request.form.get('escopo_salario', 'fixo')
+
+                    if escopo_salario == 'mes':
+                        ajuste_sal = AjusteSalarioMes.query.filter_by(
+                            usuario_id=current_user.id,
+                            ano_mes=mes_filtro
+                        ).first()
+                        if ajuste_sal:
+                            ajuste_sal.valor_salario = novo_salario
+                        else:
+                            ajuste_sal = AjusteSalarioMes(
+                                usuario_id=current_user.id,
+                                ano_mes=mes_filtro,
+                                valor_salario=novo_salario
+                            )
+                            db.session.add(ajuste_sal)
+                        flash(f'Salário de {mes_filtro} ajustado sem alterar os outros meses!', 'success')
+                    else:
+                        config.salario_base = novo_salario
+                        flash('Salário fixo padrão atualizado para os meses!', 'success')
+
+                if 'dia_salario' in request.form:
+                    config.dia_salario = int(request.form.get('dia_salario', 5))
+
+                db.session.commit()
+                return redirect(url_for('index', mes=mes_filtro))
+            except Exception as e:
+                print(f"[ERRO AO ATUALIZAR CONFIGURAÇÃO]: {e}")
+                db.session.rollback()
+                flash('Não foi possível salvar a configuração. Verifique o valor digitado.', 'danger')
+
         query_transacoes = Transacao.query.filter_by(usuario_id=current_user.id)
 
-        # Filtra as transações estritamente pelo mês selecionado
         if mes_filtro:
             try:
                 ano, mes = mes_filtro.split('-')
@@ -208,13 +248,10 @@ def create_app():
             except ValueError:
                 pass
 
-        # Pega as últimas transações do mês filtrado para exibir na tabela
         transacoes = query_transacoes.order_by(Transacao.data.desc()).limit(5).all()
 
-        # Calcular totais filtrados pelo mês selecionado
         transacoes_receita = query_transacoes.filter_by(tipo='receita').all()
 
-        # Receitas reais extras das transações
         receitas_transacoes = sum(
             t.valor for t in transacoes_receita
             if t.categoria != 'Investimentos / Poupança'
@@ -222,10 +259,20 @@ def create_app():
             and 'Guardado' not in t.descricao
         )
 
-        # Total de receitas agora soma o Salário Fixo Mensal configurado + entradas extras
-        total_receitas = config.salario_base + receitas_transacoes
+        ajuste_mes = AjusteSalarioMes.query.filter_by(
+            usuario_id=current_user.id,
+            ano_mes=mes_filtro
+        ).first()
 
-        # Dinheiro Guardado (Soma poupanças, transferências e valores guardados)
+        salario_mes = (
+            config.salario_no_mes(mes_filtro)
+            if hasattr(config, 'salario_no_mes')
+            else (float(ajuste_mes.valor_salario) if ajuste_mes is not None else float(config.salario_base or 0.0))
+        )
+        tem_ajuste_salario_mes = ajuste_mes is not None
+
+        total_receitas = salario_mes + receitas_transacoes
+
         total_guardado = sum(
             t.valor for t in transacoes_receita
             if t.categoria == 'Investimentos / Poupança'
@@ -233,25 +280,37 @@ def create_app():
             or 'Guardado' in t.descricao
         )
 
-        total_despesas = sum(t.valor for t in query_transacoes.filter_by(tipo='despesa').all())
+        despesas_mes = query_transacoes.filter_by(tipo='despesa').all()
+        total_despesas = sum(t.valor for t in despesas_mes)
 
-        saldo_inicial_total = sum(c.saldo_inicial for c in contas)
-        # O saldo total soma receitas e dinheiro guardado, subtraindo despesas
-        saldo_total = saldo_inicial_total + total_receitas + total_guardado - total_despesas
+        totais_por_categoria = {}
+        for d in despesas_mes:
+            cat = (d.categoria or 'Diversos').strip()
+            totais_por_categoria[cat] = totais_por_categoria.get(cat, 0.0) + float(d.valor or 0.0)
 
-        # Buscar Contas Recorrentes apenas do usuário logado
+        categorias_ordenadas = sorted(
+            totais_por_categoria.items(),
+            key=lambda item: item[1],
+            reverse=True
+        )
+        categorias_despesas = [item[0] for item in categorias_ordenadas]
+        valores_despesas = [round(item[1], 2) for item in categorias_ordenadas]
+
+        # Saldo Total do mês = Receitas do mês - Despesas do mês
+        saldo_total = total_receitas - total_despesas
+
         recorrentes_todas = ContaRecorrente.query.filter_by(usuario_id=current_user.id).all()
         contas_para_vencer = []
         for r in recorrentes_todas:
+            if r.mes_inicio and mes_filtro < r.mes_inicio:
+                continue
             if not r.esta_pago_no_mes(mes_filtro):
                 contas_para_vencer.append(r)
 
-        # Ordena por dia de vencimento
         contas_para_vencer = sorted(contas_para_vencer, key=lambda x: x.dia_vencimento)
 
-        # Metas e Configurações Dinâmicas
         meta_gastos = config.meta_gastos
-        salario_base = config.salario_base
+        salario_base = salario_mes
         dia_salario = config.dia_salario
         percentual_gastos = (total_despesas / meta_gastos * 100) if meta_gastos > 0 else 0
 
@@ -260,13 +319,18 @@ def create_app():
                                saldo_total=saldo_total,
                                total_receitas=total_receitas,
                                salario_base=salario_base,
+                               salario_fixo_padrao=float(config.salario_base or 0.0),
+                               tem_ajuste_salario_mes=tem_ajuste_salario_mes,
                                dia_salario=dia_salario,
                                total_guardado=total_guardado,
                                total_despesas=total_despesas,
+                               categorias_despesas=categorias_despesas,
+                               valores_despesas=valores_despesas,
                                meta_gastos=meta_gastos,
                                percentual_gastos=percentual_gastos,
                                mes_atual=mes_filtro,
-                               contas_para_vencer=contas_para_vencer)
+                               contas_para_vencer=contas_para_vencer,
+                               formatar_valor_br=formatar_valor_br)
 
     # Registro dinâmico seguro de blueprints criados na pasta app/routes/
     routes_dir = os.path.join(basedir, 'routes')
@@ -276,11 +340,9 @@ def create_app():
                 mod_name = filename[:-3]
                 module = __import__(f'app.routes.{mod_name}', fromlist=['*'])
 
-                # Procura automaticamente qualquer variável que termine com _bp no módulo
                 for attr_name in dir(module):
                     if attr_name.endswith('_bp'):
                         blueprint = getattr(module, attr_name)
-                        # Garante que não vai registrar o mesmo blueprint duas vezes
                         if blueprint.name not in app.blueprints:
                             app.register_blueprint(blueprint)
 

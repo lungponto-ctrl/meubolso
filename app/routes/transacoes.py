@@ -2,7 +2,13 @@ from datetime import datetime, timedelta
 from flask import Blueprint, render_template, request, redirect, url_for
 from flask_login import login_required, current_user
 from app import db
-from app.models import Transacao, Conta, Cartao
+from app.models import (
+    Transacao,
+    Conta,
+    Cartao,
+    parse_valor_br,
+    formatar_valor_br,
+)
 
 transacoes_bp = Blueprint('transacoes', __name__, url_prefix='/transacoes')
 
@@ -13,11 +19,9 @@ def index():
     tipo_filtro = request.args.get('tipo')
     conta_filtro = request.args.get('conta_id', type=int)
 
-    # Define o mês atual (formato YYYY-MM) como padrão
     mes_atual = datetime.utcnow().strftime('%Y-%m')
     mes_filtro = request.args.get('mes', mes_atual)
 
-    # Base da query restrita ao usuário logado
     query = Transacao.query.filter_by(usuario_id=current_user.id)
 
     if tipo_filtro:
@@ -25,7 +29,6 @@ def index():
     if conta_filtro:
         query = query.filter_by(conta_id=conta_filtro)
 
-    # Filtra as transações estritamente pelo mês selecionado
     if mes_filtro:
         try:
             ano, mes = mes_filtro.split('-')
@@ -39,12 +42,15 @@ def index():
     transacoes = query.order_by(Transacao.data.desc()).all()
     contas = Conta.query.filter_by(usuario_id=current_user.id).all()
 
-    return render_template('transacoes/index.html',
-                           items=transacoes,
-                           contas=contas,
-                           tipo_atual=tipo_filtro,
-                           conta_atual=conta_filtro,
-                           mes_atual=mes_filtro)
+    return render_template(
+        'transacoes/index.html',
+        items=transacoes,
+        contas=contas,
+        tipo_atual=tipo_filtro,
+        conta_atual=conta_filtro,
+        mes_atual=mes_filtro,
+        formatar_valor_br=formatar_valor_br,
+    )
 
 
 @transacoes_bp.route('/novo', methods=['GET', 'POST'])
@@ -55,20 +61,18 @@ def novo():
 
     if request.method == 'POST':
         try:
-            descricao = request.form.get('descricao')
-            valor = float(request.form.get('valor', 0.0))
+            descricao = (request.form.get('descricao') or '').strip()
+            valor = parse_valor_br(request.form.get('valor'))
             tipo = request.form.get('tipo')
-            categoria = request.form.get('categoria')
+            categoria = request.form.get('categoria') or 'Diversos'
             forma_pagamento = request.form.get('forma_pagamento')
 
-            # Captura a data informada ou usa a data atual caso venha vazia
             data_str = request.form.get('data')
             data_base = datetime.strptime(data_str, '%Y-%m-%d') if data_str else datetime.utcnow()
 
             conta_id = None
             cartao_id = None
 
-            # Garante que a conta ou cartão selecionado pertence ao usuário logado
             if forma_pagamento == 'conta':
                 cid = request.form.get('conta_id', type=int)
                 conta_valida = Conta.query.filter_by(id=cid, usuario_id=current_user.id).first()
@@ -80,45 +84,51 @@ def novo():
 
             total_parcelas = int(request.form.get('total_parcelas', 1)) if forma_pagamento == 'cartao' else 1
 
-            if forma_pagamento == 'cartao' and total_parcelas > 1 and cartao_id:
-                valor_parcela = valor / total_parcelas
-                for i in range(1, total_parcelas + 1):
-                    dias_a_somar = (i - 1) * 30
-                    data_parcela = data_base + timedelta(days=dias_a_somar)
+            if descricao and valor > 0:
+                if forma_pagamento == 'cartao' and total_parcelas > 1 and cartao_id:
+                    valor_parcela = round(valor / total_parcelas, 2)
+                    for i in range(1, total_parcelas + 1):
+                        dias_a_somar = (i - 1) * 30
+                        data_parcela = data_base + timedelta(days=dias_a_somar)
 
+                        nova_transacao = Transacao(
+                            descricao=descricao,
+                            valor=valor_parcela,
+                            tipo=tipo,
+                            categoria=categoria,
+                            cartao_id=cartao_id,
+                            data=data_parcela,
+                            parcela_atual=i,
+                            total_parcelas=total_parcelas,
+                            usuario_id=current_user.id
+                        )
+                        db.session.add(nova_transacao)
+                else:
                     nova_transacao = Transacao(
                         descricao=descricao,
-                        valor=valor_parcela,
+                        valor=valor,
                         tipo=tipo,
                         categoria=categoria,
+                        conta_id=conta_id,
                         cartao_id=cartao_id,
-                        data=data_parcela,
-                        parcela_atual=i,
+                        data=data_base,
                         total_parcelas=total_parcelas,
                         usuario_id=current_user.id
                     )
                     db.session.add(nova_transacao)
-            else:
-                nova_transacao = Transacao(
-                    descricao=descricao,
-                    valor=valor,
-                    tipo=tipo,
-                    categoria=categoria,
-                    conta_id=conta_id,
-                    cartao_id=cartao_id,
-                    data=data_base,
-                    total_parcelas=total_parcelas,
-                    usuario_id=current_user.id
-                )
-                db.session.add(nova_transacao)
 
-            db.session.commit()
+                db.session.commit()
             return redirect(url_for('transacoes.index'))
         except Exception as e:
             print(f"[ERRO AO SALVAR TRANSAÇÃO]: {e}")
             db.session.rollback()
 
-    return render_template('transacoes/form.html', contas=contas, cartoes=cartoes)
+    return render_template(
+        'transacoes/form.html',
+        contas=contas,
+        cartoes=cartoes,
+        formatar_valor_br=formatar_valor_br,
+    )
 
 
 @transacoes_bp.route('/editar/<int:id>', methods=['GET', 'POST'])
@@ -130,10 +140,16 @@ def editar(id):
 
     if request.method == 'POST':
         try:
-            transacao.descricao = request.form.get('descricao')
-            transacao.valor = float(request.form.get('valor', 0.0))
+            nova_descricao = (request.form.get('descricao') or '').strip()
+            if nova_descricao:
+                transacao.descricao = nova_descricao
+
+            valor_convertido = parse_valor_br(request.form.get('valor'))
+            if valor_convertido > 0:
+                transacao.valor = valor_convertido
+
             transacao.tipo = request.form.get('tipo')
-            transacao.categoria = request.form.get('categoria')
+            transacao.categoria = request.form.get('categoria') or transacao.categoria
 
             data_str = request.form.get('data')
             if data_str:
@@ -158,7 +174,13 @@ def editar(id):
             print(f"[ERRO AO EDITAR TRANSAÇÃO]: {e}")
             db.session.rollback()
 
-    return render_template('transacoes/form.html', transacao=transacao, contas=contas, cartoes=cartoes)
+    return render_template(
+        'transacoes/form.html',
+        transacao=transacao,
+        contas=contas,
+        cartoes=cartoes,
+        formatar_valor_br=formatar_valor_br,
+    )
 
 
 @transacoes_bp.route('/deletar/<int:id>')
@@ -182,22 +204,37 @@ def transferir():
 
     if request.method == 'POST':
         try:
-            descricao = request.form.get('descricao', 'Transferência entre contas')
-            valor = float(request.form.get('valor', 0.0))
+            descricao = (request.form.get('descricao') or 'Transferência entre contas').strip()
+            valor = parse_valor_br(request.form.get('valor'))
             conta_origem_id = int(request.form.get('conta_origem_id'))
             conta_destino_id = int(request.form.get('conta_destino_id'))
 
-            # Verifica se ambas as contas pertencem ao usuário logado
             origem = Conta.query.filter_by(id=conta_origem_id, usuario_id=current_user.id).first()
             destino = Conta.query.filter_by(id=conta_destino_id, usuario_id=current_user.id).first()
 
             if not origem or not destino:
-                return render_template('transacoes/transferir.html', contas=contas,
-                                       erro="Conta de origem ou destino inválida.")
+                return render_template(
+                    'transacoes/transferir.html',
+                    contas=contas,
+                    erro="Conta de origem ou destino inválida.",
+                    formatar_valor_br=formatar_valor_br,
+                )
 
             if origem.id == destino.id:
-                return render_template('transacoes/transferir.html', contas=contas,
-                                       erro="A conta de origem e destino devem ser diferentes.")
+                return render_template(
+                    'transacoes/transferir.html',
+                    contas=contas,
+                    erro="A conta de origem e destino devem ser diferentes.",
+                    formatar_valor_br=formatar_valor_br,
+                )
+
+            if valor <= 0:
+                return render_template(
+                    'transacoes/transferir.html',
+                    contas=contas,
+                    erro="Informe um valor maior que zero.",
+                    formatar_valor_br=formatar_valor_br,
+                )
 
             saida = Transacao(
                 descricao=f"Transferência (Saída): {descricao}",
@@ -226,4 +263,8 @@ def transferir():
             print(f"[ERRO NA TRANSFERÊNCIA]: {e}")
             db.session.rollback()
 
-    return render_template('transacoes/transferir.html', contas=contas)
+    return render_template(
+        'transacoes/transferir.html',
+        contas=contas,
+        formatar_valor_br=formatar_valor_br,
+    )

@@ -34,7 +34,7 @@
 
                         <div class="mb-3">
                             <span class="text-light opacity-75 small">Fatura Atual</span>
-                            <h3 class="fw-bold text-danger mb-0">R$ {{ "%.2f"|format(c.fatura_atual) }}</h3>
+                            <h3 class="fw-bold text-danger mb-0">R$ {{ formatar_valor_br(c.fatura_atual) }}</h3>
                         </div>
 
                         <!-- Barra de Uso do Limite -->
@@ -52,11 +52,11 @@
                         <div class="row text-light opacity-75 small mb-3">
                             <div class="col-6">
                                 <span>Limite Total:</span><br>
-                                <strong class="text-light">R$ {{ "%.2f"|format(c.limite) }}</strong>
+                                <strong class="text-light">R$ {{ formatar_valor_br(c.limite) }}</strong>
                             </div>
                             <div class="col-6">
                                 <span>Disponível:</span><br>
-                                <strong class="text-success">R$ {{ "%.2f"|format(c.limite_disponivel) }}</strong>
+                                <strong class="text-success">R$ {{ formatar_valor_br(c.limite_disponivel) }}</strong>
                             </div>
                         </div>
 
